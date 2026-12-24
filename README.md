@@ -6,66 +6,64 @@ Automatically check your U.S. visa application status in [CEAC](https://ceac.sta
 
 ## Usage
 
-You can deploy it to your own machine, but it is highly recommended to use Github Actions. 
+Since late August 2026 CEAC sits behind a Cloudflare browser challenge (HTTP 403 "Just a moment…"),
+which plain HTTP clients can't pass. This fork is self-hosted and gets the page through
+[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr): a headless Chrome loads the page, and the bot
+reuses its clearance cookie and user agent for the captcha and the form. The clearance is tied to the IP,
+so FlareSolverr and the bot must share a public IP (same host or LAN). It works only as long as FlareSolverr
+keeps up with Cloudflare; when checks keep failing the bot tells you (see `ALERT_AFTER_FAILURES`).
 
-### Environment Variables
+The GitHub Actions workflow no longer checks status: Actions only runs the tests and builds the image.
 
-- LOCATION: the location where you applied for your visa. To find the corresponding location name for the embassy, please refer to [this table](LOCATION.md). Use the embassy location name directly, such as `CHINA, BEIJING`.
+### Settings
 
-- NUMBER: your Application ID or Case Number help icon (e.g., AA0020AKAX or 2012118 345 0001) 
+All are environment variables; each can also be `NAME_FILE=/run/secrets/...` (Docker secrets, the file wins).
+See [.env.example](.env.example).
 
-- PASSPORT_NUMBER: your passport number
+| Setting | |
+|---|---|
+| `LOCATION` | embassy as in [LOCATION.md](LOCATION.md), e.g. `CHINA, BEIJING` (a unique part is enough) |
+| `NUMBER` | application ID / case number, e.g. `AA0020AKAX` |
+| `PASSPORT_NUMBER` | passport number |
+| `SURNAME` | first 5 letters of the surname |
+| `FLARESOLVERR_URL` | e.g. `http://flaresolverr:8191`; unset = plain requests (currently blocked) |
+| `CHECK_INTERVAL_MINUTES` | service mode, default `60` (±10% jitter) |
+| `ALERT_AFTER_FAILURES` | alert after this many failed checks in a row (and on recovery), default `3` |
+| `STATE_FILE` | status history + failure counter, default `status_record.json` (`/data/...` in Docker) |
+| `TIMEZONE`, `ACTIVE_HOURS` | e.g. `Europe/London`, `08:00-22:00`: a *Refused* status outside these hours is sent at the next check inside them |
+| `TG_BOT_TOKEN`, `TG_CHAT_ID` | Telegram notifications ([how to get them](https://gist.github.com/nafiesl/4ad622f344cd1dc3bb1ecbe468ff9f8a)) |
+| `FROM`, `TO`, `PASSWORD`, `SMTP` | email over SMTP-SSL; `TO` takes several addresses split by `\|` |
 
-- SURNAME: first 5 Letters of surname
+You get a message on the first successful check, then whenever the status or its "last updated" date changes.
 
-- TIMEZONE: optional, set your timezone to avoid disturbing during sleep. :-) Some example: `Asia/Shanghai` `America/New_York`
-
-- ACTIVE_HOURS: optional, set the active hours to avoid disturbing during sleep. :-) Use 24 hour format. Some example: 08:00-12:00
-
-
-- GH_TOKEN: to access previous status, you need to set a Github token with `repo` scope. You can create a new token in Github -> Settings -> Developer settings -> Personal access tokens.
-
-#### Notification by Email
-
-Add the following env variables if you want to send notification by email.
-
-- FROM: the email address you use to send the notification.
-
-- TO: the email address you want the notification sent to. You can send to more than one email, split the email address with "|" and without space. Here is an example: `first@email.com|second@email.com|third@email.com`
-
-- PASSWORD: the password of the `FROM` email. Notice: for some email, such as QQ Mail, you should use "authorization code" instead of your password here, because this repo use SMTP to send email. Check the SMTP usage of your Mailbox Service Provider for more details.
-
-- SMTP: (optional) specify the smtp server to send the email (e.g. `smtp.example.com`, `smtp.example.com:587`)
-
-#### Notification by Telegram bot
-
-Add the following env variables if you want to send notification by a Telegram bot.
-
-Create a Telegram bot and get the info below according to [this tutorial](https://gist.github.com/nafiesl/4ad622f344cd1dc3bb1ecbe468ff9f8a).
-
-- TG_BOT_TOKEN: the bot token
-
-- TG_CHAT_ID: the chat id you want to receive the notification
-
-### Github Actions
-
-1. folk this repo
-
-2. set your Environment Variables in `Github -> Settings -> Secrets and variables -> Actions -> New repository secret`
-![image](docs/github.new.secret.png)
-
-3. check your workflow in Actions and your Mailbox / Telegram
-
-### Local Usage
-You can also run this bot locally. 
-For local development, create a `.env` file in the project root to store your environment variables (e.g., `LOCATION=...`, `NUMBER=...`). The script will automatically load them. Or copy the `.env.example` file and rename it to `.env` and fill in the values.
-Then, use uv to build the environment:
+### Run
 
 ```bash
-pip install uv # if you don't have uv installed
 uv sync
-uv run trigger.py
+uv run python -m CEACStatusBot --probe   # can we reach the form and read the captcha? submits nothing
+uv run python -m CEACStatusBot --once    # one check (exit 1 on failure); `uv run trigger.py` is the same
+uv run python -m CEACStatusBot           # service: check every CHECK_INTERVAL_MINUTES
+uv run pytest -q                         # tests, no network
 ```
+
+### Docker
+
+Every push to `main` builds `ghcr.io/alexanderonbysh/ceacstatusbot:main` (amd64). Run it next to FlareSolverr:
+
+```yaml
+services:
+  flaresolverr:
+    image: flaresolverr/flaresolverr:latest
+  ceac-status-bot:
+    image: ghcr.io/alexanderonbysh/ceacstatusbot:main
+    environment:
+      - FLARESOLVERR_URL=http://flaresolverr:8191
+      - LOCATION_FILE=/run/secrets/ceac_location   # …and the other settings
+    volumes:
+      - ./data:/data   # owned by UID 1000
+```
+
+Check it from the host: `docker exec ceac-status-bot python -m CEACStatusBot --probe`.
 
 ## TODO
 

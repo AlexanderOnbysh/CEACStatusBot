@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+.env
+.DS_Store
+.claude
+**/__pycache__
+status_record.json*
+docs
+tests
+*.md

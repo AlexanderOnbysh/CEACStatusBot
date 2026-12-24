@@ -52,3 +52,12 @@ ignore = [
     "TD003",
     "FIX002", # too verbose descriptions of todos
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]

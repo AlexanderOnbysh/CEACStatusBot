@@ -2,3 +2,5 @@ __pycache__
 .venv
 .env
 status_record.json
+.DS_Store
+status_record.json.tmp
